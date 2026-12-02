@@ -2,25 +2,30 @@
 
 set -eu
 
-readonly BORG_COMMAND=/usr/local/bin/borg
+readonly BORG_SYSTEM=/usr/bin/borg
 readonly BORG126_COMMAND=/usr/local/bin/borg1.2.6
+readonly BORG_OPTIONS="--verbose --filter AME --list --stats --show-rc --compression zstd,6 --exclude-caches --info"
+
 readonly BACKUP_DATE=`date '+%Y%m%d-%H%M'`
-readonly SAVE_ROOT_DIR=/var/backups/matomo
-readonly DB_SAVED_DIR=$SAVE_ROOT_DIR/mysql
-readonly DATA_SAVE_DIR=$SAVE_ROOT_DIR/matomo
+
+readonly MATOMO_BACKUP_DIR=/var/backups/matomo
+readonly MATOMO_DB_BACKUP_DIR=$MATOMO_BACKUP_DIR/mysql
+readonly MATOMO_DATA_BACKUP_DIR=$MATOMO_BACKUP_DIR/matomo
+readonly MATOMO_BACKUP_NAME="${BACKUP_DATE}-v$(/opt/matomo/console --version | cut -d ' ' -f 2)"
+
 readonly VAULTWARDEN_DIR=/opt/vaultwarden
 readonly VAULTWARDEN_DB_BACKUP_DIR=$VAULTWARDEN_DIR/db_backups
 readonly VAULTWARDEN_BACKUP_NAME="${BACKUP_DATE}-v$(/opt/vaultwarden/vaultwarden --version | head -n 1 | cut -d ' ' -f 2)"
-readonly MATOMO_BACKUP_NAME="${BACKUP_DATE}-v$(/opt/matomo/console --version | cut -d ' ' -f 2)"
+
 
 db_local_backup()
 {
 	echo "** Starting a local backup of the database..."
 
-	LATEST=$DB_SAVED_DIR/latest
+	LATEST=$MATOMO_DB_BACKUP_DIR/latest
 
 	PREVIOUS=`readlink -f $LATEST`
-	NEXT=$DB_SAVED_DIR/$BACKUP_DATE
+	NEXT=$MATOMO_DB_BACKUP_DIR/$BACKUP_DATE
 
 
 	if [ -d "$NEXT" ]; then
@@ -87,7 +92,7 @@ db_local_backup()
 data_local_backup()
 {
 	echo "** Starting local backup of Matomo application code..."
-	rsync -a --exclude="tmp/*" /opt/matomo/ $DATA_SAVE_DIR
+	rsync -a --exclude="tmp/*" /opt/matomo/ $MATOMO_DATA_BACKUP_DIR
 }
 
 vaultwarden_local_backup()
@@ -99,17 +104,9 @@ vaultwarden_local_backup()
 backup2beta2023()
 {
 	echo "Send backup to the 2023 beta server..."
-	$BORG126_COMMAND create                                          \
-	    --verbose                                                    \
-	    --filter AME                                                 \
-	    --list                                                       \
-	    --stats                                                      \
-	    --show-rc                                                    \
-	    --compression zstd,6                                         \
-	    --exclude-caches                                             \
-	    --info                                                       \
+	$BORG126_COMMAND create $BORG_OPTIONS                            \
 	    beta-backup-2023:/opt/sauvegarde/matomo::$MATOMO_BACKUP_NAME \
-	    $SAVE_ROOT_DIR
+	    $MATOMO_BACKUP_DIR
 }
 
 vaultwarden_backup2beta2023()
@@ -117,15 +114,7 @@ vaultwarden_backup2beta2023()
 
         echo "Send Vaultwarden backup to the 2023 beta server..."
         BORG_PASSCOMMAND='cat /root/borg/beta-vaultwarden.passphrase'              \
-	    $BORG126_COMMAND create                                                \
-            --verbose                                                              \
-            --filter AME                                                           \
-            --list                                                                 \
-            --stats                                                                \
-            --show-rc                                                              \
-            --compression zstd,6                                                   \
-            --exclude-caches                                                       \
-            --info                                                                 \
+	    $BORG126_COMMAND create $BORG_OPTIONS                                  \
 	    beta-backup-2023:/opt/sauvegarde/vaultwarden::$VAULTWARDEN_BACKUP_NAME \
 	    $VAULTWARDEN_DIR
 }
@@ -135,7 +124,7 @@ db_clean()
 {
 	echo "** Removing old local backups of the database..."
 
-	BACKUPS="`echo $DB_SAVED_DIR/*-*/ | tr ' ' '\n' | sort -nr`"
+	BACKUPS="`echo $MATOMO_DB_BACKUP_DIR/*-*/ | tr ' ' '\n' | sort -nr`"
 
 	# With this filter and the order "clean, then backup", we get the following:
 	# 1. we have 2 weeks of backups (2 full backups + incremental)
